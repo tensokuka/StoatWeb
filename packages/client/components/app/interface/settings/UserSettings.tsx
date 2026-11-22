@@ -5,6 +5,7 @@ import { Server } from "stoat.js";
 import { css } from "styled-system/css";
 
 import { useClient, useClientLifecycle } from "@revolt/client";
+import { useIsFlagAdmin } from "@revolt/client/flags";
 import { useInstance } from "@revolt/instance";
 import { useUser } from "@revolt/markdown/users";
 import { useModals } from "@revolt/modal";
@@ -36,6 +37,7 @@ import AdvancedSettings from "./user/Advanced";
 import { AppearanceMenu } from "./user/appearance";
 import { MyBots, ViewBot } from "./user/bots";
 import { Feedback } from "./user/Feedback";
+import { FeatureFlagsSettings } from "./user/flags/FeatureFlags";
 import { LanguageSettings } from "./user/Language";
 import Native from "./user/Native";
 import Notifications from "./user/notifications/Notifications";
@@ -100,6 +102,8 @@ const Config: SettingsConfiguration<{ server: Server }> = {
         return <VoiceSettings />;
       case "notifications":
         return <Notifications isDesktop={!!window.native} />;
+      case "flags":
+        return <FeatureFlagsSettings />;
       default:
         return null;
     }
@@ -115,6 +119,7 @@ const Config: SettingsConfiguration<{ server: Server }> = {
     const { pop, openModal } = useModals();
     const { logout } = useClientLifecycle();
     const { limits, config } = useInstance();
+    const isFlagAdmin = useIsFlagAdmin();
 
     return {
       context: null!,
@@ -234,6 +239,17 @@ const Config: SettingsConfiguration<{ server: Server }> = {
               id: "feedback",
               icon: <MdRateReview {...iconSize(20)} />,
               title: <Trans>Feedback</Trans>,
+            },
+          ],
+        },
+        {
+          title: <Trans>Admin</Trans>,
+          hidden: !isFlagAdmin(),
+          entries: [
+            {
+              id: "flags",
+              icon: <Symbol size={20}>flag</Symbol>,
+              title: <Trans>Feature Flags</Trans>,
             },
           ],
         },

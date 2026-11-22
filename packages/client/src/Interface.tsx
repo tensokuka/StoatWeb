@@ -17,6 +17,7 @@ import { useClient, useClientLifecycle } from "@revolt/client";
 import { ActivityReporter } from "@revolt/client/ActivityReporter";
 import { AppBadge } from "@revolt/client/AppBadge";
 import { State } from "@revolt/client/Controller";
+import { FeatureFlagsSync } from "@revolt/client/FeatureFlags";
 import { NotificationsWorker } from "@revolt/client/NotificationsWorker";
 import { useModals } from "@revolt/modal";
 import { Navigate, useBeforeLeave, useLocation } from "@revolt/routing";
@@ -136,6 +137,7 @@ const Interface = (props: { children: JSX.Element }) => {
 
         <NotificationsWorker />
         <ActivityReporter />
+        <FeatureFlagsSync />
         <AppBadge />
       </AppRoot>
     </MessageCache>
