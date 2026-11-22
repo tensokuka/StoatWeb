@@ -91,6 +91,7 @@ function storage(): Storage | undefined {
 }
 
 const [snapshot, setSnapshot] = createSignal<FlagSnapshot>(EMPTY);
+const [known, setKnown] = createSignal(false);
 let currentUser: string | undefined;
 
 /**
@@ -103,7 +104,14 @@ export const featureFlags = {
   load(userId: string) {
     if (currentUser === userId) return;
     currentUser = userId;
+    let cached = false;
+    try {
+      cached = !!storage()?.getItem(cacheKey(userId));
+    } catch {
+      // No storage
+    }
     setSnapshot(readCache(storage(), userId));
+    setKnown(cached);
   },
 
   /**
@@ -111,6 +119,7 @@ export const featureFlags = {
    */
   set(next: FlagSnapshot) {
     setSnapshot(next);
+    setKnown(true);
     if (currentUser) writeCache(storage(), currentUser, next);
   },
 
@@ -125,6 +134,12 @@ export const featureFlags = {
    * Current snapshot
    */
   snapshot,
+
+  /**
+   * Whether the flags have been read from the cache or the server yet;
+   * until then every flag looks off
+   */
+  known,
 };
 
 /**
