@@ -61,9 +61,21 @@ export function Flagged(props: {
   flag: FeatureFlagKey;
   children: JSX.Element;
   fallback?: JSX.Element;
+  /**
+   * Hold off on the fallback until the flags are known, e.g. so a page
+   * opened by link isn't redirected away before they load
+   */
+  waitUntilKnown?: boolean;
 }) {
   return (
-    <Show when={useFlag(props.flag)()} fallback={props.fallback}>
+    <Show
+      when={useFlag(props.flag)()}
+      fallback={
+        <Show when={!props.waitUntilKnown || featureFlags.known()}>
+          {props.fallback}
+        </Show>
+      }
+    >
       {props.children}
     </Show>
   );

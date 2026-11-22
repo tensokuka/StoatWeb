@@ -17,11 +17,12 @@ import { styled } from "styled-system/jsx";
 
 import { ServerFolderContextMenu } from "@revolt/app/menus";
 import { useClient } from "@revolt/client";
+import { useFlag } from "@revolt/client/flags";
 import { useDevice } from "@revolt/common";
 import { useInstance } from "@revolt/instance";
 import { KeybindAction, createKeybind } from "@revolt/keybinds";
 import { useModals } from "@revolt/modal";
-import { useNavigate } from "@revolt/routing";
+import { useLocation, useNavigate } from "@revolt/routing";
 import { ResolvedEntry, useState } from "@revolt/state";
 import {
   Avatar,
@@ -128,6 +129,10 @@ export const ServerList = (props: Props) => {
 
   createKeybind(KeybindAction.NAVIGATION_SERVER_UP, () => navigateServer(-1));
   createKeybind(KeybindAction.NAVIGATION_SERVER_DOWN, () => navigateServer(1));
+
+  const location = useLocation();
+  const calendarOn = useFlag("calendar");
+  const onCalendar = () => location.pathname.startsWith("/calendar");
 
   const homeNotifications = createMemo(() => {
     return client().users.filter((user) => user.relationship === "Incoming")
@@ -269,7 +274,8 @@ export const ServerList = (props: Props) => {
       <div use:invisibleScrollable={{ direction: "y", class: listBase() }}>
         <a
           class={entryContainer({
-            indicator: !props.selectedServer() ? "selected" : undefined,
+            indicator:
+              !props.selectedServer() && !onCalendar() ? "selected" : undefined,
           })}
           href="/app"
           use:floating={{
@@ -296,6 +302,24 @@ export const ServerList = (props: Props) => {
             }
           />
         </a>
+        <Show when={calendarOn()}>
+          <a
+            class={entryContainer({
+              indicator: onCalendar() ? "selected" : undefined,
+            })}
+            href="/calendar"
+            onClick={() => state.appDrawer()?.setShown(true)}
+            use:floating={{
+              tooltip: { content: t`Calendar`, placement: "right" },
+            }}
+          >
+            <Avatar
+              size={42}
+              fallback={<Symbol fill>calendar_month</Symbol>}
+              interactive
+            />
+          </a>
+        </Show>
         <Tooltip
           placement="right"
           content={() => (
