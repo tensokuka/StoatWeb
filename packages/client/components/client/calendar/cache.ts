@@ -3,6 +3,8 @@ import type {
   CalendarEventData,
   CalendarEventsData,
   CalendarRsvp,
+  CalendarSlot,
+  CalendarVote,
   CalendarWsEvent,
   RsvpKey,
 } from "./types";
@@ -16,6 +18,8 @@ export const calendarKeys = {
   list: (server: string, from: number, to: number) =>
     ["calendar", "events", server, from, to] as const,
   event: (id: string) => ["calendar", "event", id] as const,
+  summary: ["calendar", "summary"] as const,
+  settings: (server: string) => ["calendar", "settings", server] as const,
 };
 
 /**
@@ -34,6 +38,12 @@ function sameKey(a: RsvpKey, b: RsvpKey) {
 
 function upsertRsvp(rsvps: CalendarRsvp[], rsvp: CalendarRsvp) {
   return [...rsvps.filter((r) => !sameKey(r._id, rsvp._id)), rsvp];
+}
+
+/** Replace a vote; one with no choices is removed */
+export function upsertVote(votes: CalendarVote[] = [], vote: CalendarVote) {
+  const others = votes.filter((v) => !sameKey(v._id, vote._id));
+  return Object.keys(vote.choices).length ? [...others, vote] : others;
 }
 
 /**
@@ -59,6 +69,7 @@ export function applyToList(
           : {
               events: others,
               rsvps: data.rsvps.filter((r) => r._id.event !== updated._id),
+              votes: data.votes?.filter((v) => v._id.event !== updated._id),
             };
       }
 
@@ -68,6 +79,7 @@ export function applyToList(
       return {
         events: data.events.filter((e) => e._id !== event.id),
         rsvps: data.rsvps.filter((r) => r._id.event !== event.id),
+        votes: data.votes?.filter((v) => v._id.event !== event.id),
       };
     case "CalendarRsvp":
       if (!data.events.some((e) => e._id === event.rsvp._id.event)) return data;
@@ -77,6 +89,9 @@ export function applyToList(
         ...data,
         rsvps: data.rsvps.filter((r) => !sameKey(r._id, event.id)),
       };
+    case "CalendarVote":
+      if (!data.events.some((e) => e._id === event.vote._id.event)) return data;
+      return { ...data, votes: upsertVote(data.votes, event.vote) };
   }
 }
 
@@ -106,6 +121,10 @@ export function applyToDetail(
             ...data,
             rsvps: data.rsvps.filter((r) => !sameKey(r._id, event.id)),
           }
+        : data;
+    case "CalendarVote":
+      return event.vote._id.event === id
+        ? { ...data, votes: upsertVote(data.votes, event.vote) }
         : data;
   }
 }
@@ -154,4 +173,71 @@ export function isHost(event: CalendarEvent, userId?: string) {
     !!userId &&
     (event.creator === userId || (event.co_hosts ?? []).includes(userId))
   );
+}
+
+export interface SlotTally {
+  slot: CalendarSlot;
+  yes: string[];
+  maybe: string[];
+  no: string[];
+  /** yes + ½ × if need be */
+  score: number;
+  /** Highest score (fewer No's break ties) */
+  best: boolean;
+}
+
+/**
+ * Count the votes on each of a proposal's dates and find the best one(s)
+ */
+export function tallySlots(
+  event: CalendarEvent,
+  votes: CalendarVote[] = [],
+): SlotTally[] {
+  const tallies = (event.slots ?? []).map((slot) => {
+    const tally: SlotTally = {
+      slot,
+      yes: [],
+      maybe: [],
+      no: [],
+      score: 0,
+      best: false,
+    };
+    for (const vote of votes) {
+      if (vote._id.event !== event._id) continue;
+      const choice = vote.choices[slot.id];
+      if (choice) tally[choice].push(vote._id.user);
+    }
+    tally.score = tally.yes.length + tally.maybe.length / 2;
+    return tally;
+  });
+
+  const top = tallies.reduce<SlotTally | undefined>(
+    (best, t) =>
+      !best ||
+      t.score > best.score ||
+      (t.score === best.score && t.no.length < best.no.length)
+        ? t
+        : best,
+    undefined,
+  );
+
+  if (top && top.score > 0) {
+    for (const tally of tallies) {
+      tally.best =
+        tally.score === top.score && tally.no.length === top.no.length;
+    }
+  }
+
+  return tallies;
+}
+
+/**
+ * A user's vote on an event
+ */
+export function findVote(
+  votes: CalendarVote[] | undefined,
+  eventId: string,
+  userId?: string,
+) {
+  return votes?.find((v) => v._id.event === eventId && v._id.user === userId);
 }

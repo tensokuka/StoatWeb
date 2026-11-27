@@ -1,16 +1,21 @@
 import {
+  For,
+  Index,
   Match,
   Show,
   Switch,
   createEffect,
+  createMemo,
   createSignal,
   on,
+  onMount,
   untrack,
 } from "solid-js";
 import { createStore } from "solid-js/store";
 
 import { Trans, useLingui } from "@lingui/solid/macro";
 import { useQuery, useQueryClient } from "@tanstack/solid-query";
+import dayjs from "dayjs";
 import { styled } from "styled-system/jsx";
 
 import { useClient } from "@revolt/client";
@@ -40,7 +45,9 @@ import {
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import {
+  Chip,
   EmptyState,
+  NativeSelect,
   PageBody,
   SectionTitle,
   readPreference,
@@ -125,6 +132,7 @@ function Editor(props: { serverId: string; event?: CalendarEvent }) {
       : (readDraft(props.serverId) ?? emptyForm()),
   );
   const isNew = untrack(() => !props.event);
+  const existingProposal = untrack(() => props.event?.status === "proposed");
   const [form, setForm] = createStore<EventForm>(initial);
   const [problem, setProblem] = createSignal<FormProblem>();
   const [saving, setSaving] = createSignal(false);
@@ -156,8 +164,19 @@ function Editor(props: { serverId: string; event?: CalendarEvent }) {
     else navigate(`/calendar?server=${props.serverId}`);
   }
 
+  // Announcing needs an events channel on the server
+  const settings = useQuery(() => ({
+    queryKey: calendarKeys.settings(props.serverId),
+    queryFn: () => calendarApi(client()).settings(props.serverId),
+    staleTime: 5 * 60_000,
+  }));
+  const eventsChannel = () => {
+    const id = settings.data?.events_channel;
+    return id ? client().channels.get(id) : undefined;
+  };
+
   async function save() {
-    const result = readForm(form);
+    const result = readForm(form, existingProposal);
     if (!result.ok) {
       setProblem(result.problem);
       return;
@@ -180,8 +199,8 @@ function Editor(props: { serverId: string; event?: CalendarEvent }) {
       } else {
         const created = await api.create({
           ...result.value,
+          announce: result.value.announce && !!eventsChannel(),
           server: props.serverId,
-          co_hosts: [],
         });
         applyCalendarEvent(queryClient, {
           type: "CalendarEventCreate",
@@ -190,7 +209,9 @@ function Editor(props: { serverId: string; event?: CalendarEvent }) {
         queryClient.setQueryData(calendarKeys.event(created._id), {
           event: created,
           rsvps: [],
+          votes: [],
         });
+        queryClient.invalidateQueries({ queryKey: calendarKeys.summary });
         clearDraft();
         leave(created._id);
       }
@@ -213,6 +234,12 @@ function Editor(props: { serverId: string; event?: CalendarEvent }) {
         return t`Spots must be a whole number above zero.`;
       case "location":
         return t`Add a place name to go with the address or link.`;
+      case "slots":
+        return form.allDay
+          ? t`Add at least one date for people to vote on (up to 20).`
+          : t`Add at least one date and time for people to vote on (up to 20).`;
+      case "deadline":
+        return t`The voting deadline isn't a valid date.`;
     }
   };
 
@@ -281,66 +308,104 @@ function Editor(props: { serverId: string; event?: CalendarEvent }) {
             <Trans>When</Trans>
           </SectionTitle>
           <Fields>
-            <Checkbox
-              checked={form.allDay}
-              onChange={(e) => setForm("allDay", e.currentTarget.checked)}
-            >
-              <Trans>All day</Trans>
-            </Checkbox>
-            <Pair>
-              <TextField
-                variant="outlined"
-                type="date"
-                label={t`Date`}
-                value={form.date}
-                onInput={(e) => setForm("date", e.currentTarget.value)}
-              />
-              <Show when={!form.allDay}>
-                <TextField
-                  variant="outlined"
-                  type="time"
-                  label={t`Starts`}
-                  value={form.startTime}
-                  onInput={(e) => setForm("startTime", e.currentTarget.value)}
-                />
-              </Show>
-            </Pair>
-            <Show
-              when={showEnd()}
-              fallback={
-                <Button variant="text" onPress={() => setShowEnd(true)}>
-                  <Symbol size={18}>add</Symbol> <Trans>Add an end</Trans>
+            <Show when={isNew}>
+              <ModeToggle
+                role="radiogroup"
+                aria-label={t`How to pick the date`}
+              >
+                <Button
+                  group="connected-start"
+                  groupActive={form.mode === "date"}
+                  role="radio"
+                  aria-checked={form.mode === "date"}
+                  onPress={() => setForm("mode", "date")}
+                >
+                  <Trans>Pick a date</Trans>
                 </Button>
-              }
-            >
+                <Button
+                  group="connected-end"
+                  groupActive={form.mode === "vote"}
+                  role="radio"
+                  aria-checked={form.mode === "vote"}
+                  onPress={() => setForm("mode", "vote")}
+                >
+                  <Trans>Let people vote</Trans>
+                </Button>
+              </ModeToggle>
+            </Show>
+            <Show when={!existingProposal}>
+              <Checkbox
+                checked={form.allDay}
+                onChange={(e) => setForm("allDay", e.currentTarget.checked)}
+              >
+                <Trans>All day</Trans>
+              </Checkbox>
+            </Show>
+            <Show when={form.mode === "vote"}>
+              <VoteFields
+                form={form}
+                setForm={setForm}
+                existingProposal={existingProposal}
+              />
+            </Show>
+            <Show when={form.mode === "date"}>
               <Pair>
                 <TextField
                   variant="outlined"
                   type="date"
-                  label={form.allDay ? t`Last day` : t`End date`}
-                  value={form.endDate}
-                  helper={form.allDay ? undefined : t`Leave empty for same day`}
-                  onInput={(e) => setForm("endDate", e.currentTarget.value)}
+                  label={t`Date`}
+                  value={form.date}
+                  onInput={(e) => setForm("date", e.currentTarget.value)}
                 />
                 <Show when={!form.allDay}>
                   <TextField
                     variant="outlined"
                     type="time"
-                    label={t`Ends`}
-                    value={form.endTime}
-                    onInput={(e) => setForm("endTime", e.currentTarget.value)}
+                    label={t`Starts`}
+                    value={form.startTime}
+                    onInput={(e) => setForm("startTime", e.currentTarget.value)}
                   />
                 </Show>
-                <IconButton
-                  aria-label={t`Remove the end`}
-                  onPress={() => {
-                    setForm({ endDate: "", endTime: "" });
-                    setShowEnd(false);
-                  }}
-                >
-                  <Symbol>close</Symbol>
-                </IconButton>
               </Pair>
+              <Show
+                when={showEnd()}
+                fallback={
+                  <Button variant="text" onPress={() => setShowEnd(true)}>
+                    <Symbol size={18}>add</Symbol> <Trans>Add an end</Trans>
+                  </Button>
+                }
+              >
+                <Pair>
+                  <TextField
+                    variant="outlined"
+                    type="date"
+                    label={form.allDay ? t`Last day` : t`End date`}
+                    value={form.endDate}
+                    helper={
+                      form.allDay ? undefined : t`Leave empty for same day`
+                    }
+                    onInput={(e) => setForm("endDate", e.currentTarget.value)}
+                  />
+                  <Show when={!form.allDay}>
+                    <TextField
+                      variant="outlined"
+                      type="time"
+                      label={t`Ends`}
+                      value={form.endTime}
+                      onInput={(e) => setForm("endTime", e.currentTarget.value)}
+                    />
+                  </Show>
+                  <IconButton
+                    aria-label={t`Remove the end`}
+                    onPress={() => {
+                      setForm({ endDate: "", endTime: "" });
+                      setShowEnd(false);
+                    }}
+                  >
+                    <Symbol>close</Symbol>
+                  </IconButton>
+                </Pair>
+              </Show>
             </Show>
           </Fields>
 
@@ -392,6 +457,20 @@ function Editor(props: { serverId: string; event?: CalendarEvent }) {
             >
               <Trans>People can bring guests</Trans>
             </Checkbox>
+            <CoHosts
+              serverId={props.serverId}
+              creator={props.event?.creator ?? client().user?.id}
+              value={form.coHosts}
+              onChange={(ids) => setForm("coHosts", ids)}
+            />
+            <Show when={eventsChannel()}>
+              <Checkbox
+                checked={form.announce}
+                onChange={(e) => setForm("announce", e.currentTarget.checked)}
+              >
+                <Trans>Announce in #{eventsChannel()!.name}</Trans>
+              </Checkbox>
+            </Show>
           </Fields>
 
           <Footer>
@@ -406,6 +485,256 @@ function Editor(props: { serverId: string; event?: CalendarEvent }) {
     </div>
   );
 }
+
+/**
+ * Candidate dates, deadline and suggestions for a proposal
+ */
+function VoteFields(props: {
+  form: EventForm;
+  setForm: ReturnType<typeof createStore<EventForm>>[1];
+  existingProposal: boolean;
+}) {
+  const { t } = useLingui();
+
+  function addSlot() {
+    const last = props.form.slots[props.form.slots.length - 1];
+    const next = last?.date
+      ? dayjs(last.date).add(1, "day").format("YYYY-MM-DD")
+      : dayjs().add(1, "day").format("YYYY-MM-DD");
+    props.setForm("slots", (slots) => [
+      ...slots,
+      { date: next, time: last?.time || "19:00" },
+    ]);
+  }
+
+  return (
+    <>
+      <Show
+        when={!props.existingProposal}
+        fallback={
+          <Hint>
+            <Trans>Add or remove dates on the event page.</Trans>
+          </Hint>
+        }
+      >
+        <Hint>
+          <Trans>
+            Add the dates that could work. Everyone marks which suit them, then
+            you pick one.
+          </Trans>
+        </Hint>
+        <Index each={props.form.slots}>
+          {(slot, i) => (
+            <Pair>
+              <TextField
+                variant="outlined"
+                type="date"
+                label={t`Option ${i + 1}`}
+                value={slot().date}
+                onInput={(e) =>
+                  props.setForm("slots", i, "date", e.currentTarget.value)
+                }
+              />
+              <Show when={!props.form.allDay}>
+                <TextField
+                  variant="outlined"
+                  type="time"
+                  label={t`Starts`}
+                  value={slot().time}
+                  onInput={(e) =>
+                    props.setForm("slots", i, "time", e.currentTarget.value)
+                  }
+                />
+              </Show>
+              <IconButton
+                aria-label={t`Remove option ${i + 1}`}
+                isDisabled={props.form.slots.length <= 1}
+                onPress={() =>
+                  props.setForm("slots", (slots) =>
+                    slots.filter((_, j) => j !== i),
+                  )
+                }
+              >
+                <Symbol>close</Symbol>
+              </IconButton>
+            </Pair>
+          )}
+        </Index>
+        <Show when={props.form.slots.length < 20}>
+          <div>
+            <Button variant="text" onPress={addSlot}>
+              <Symbol size={18}>add</Symbol> <Trans>Add another date</Trans>
+            </Button>
+          </div>
+        </Show>
+      </Show>
+      <Pair>
+        <TextField
+          variant="outlined"
+          type="date"
+          label={t`Voting closes (optional)`}
+          value={props.form.deadlineDate}
+          onInput={(e) => props.setForm("deadlineDate", e.currentTarget.value)}
+        />
+        <Show when={props.form.deadlineDate}>
+          <TextField
+            variant="outlined"
+            type="time"
+            label={t`At`}
+            placeholder="23:59"
+            value={props.form.deadlineTime}
+            onInput={(e) =>
+              props.setForm("deadlineTime", e.currentTarget.value)
+            }
+          />
+        </Show>
+      </Pair>
+      <Checkbox
+        checked={props.form.allowSuggestions}
+        onChange={(e) =>
+          props.setForm("allowSuggestions", e.currentTarget.checked)
+        }
+      >
+        <Trans>Anyone can suggest more dates</Trans>
+      </Checkbox>
+    </>
+  );
+}
+
+/**
+ * Pick members who can manage the event too
+ */
+function CoHosts(props: {
+  serverId: string;
+  creator?: string;
+  value: string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const { t } = useLingui();
+  const client = useClient();
+
+  onMount(() => {
+    client()
+      .servers.get(props.serverId)
+      ?.syncMembers()
+      .catch(() => {});
+  });
+
+  const nameOf = (id: string) => {
+    const member = client().serverMembers.getByKey({
+      server: props.serverId,
+      user: id,
+    });
+    const user = client().users.get(id);
+    return member?.nickname ?? user?.displayName ?? user?.username ?? "…";
+  };
+
+  const candidates = createMemo(() => {
+    const list: { id: string; name: string }[] = [];
+    for (const member of client().serverMembers.values()) {
+      const id = member.id.user;
+      if (member.id.server !== props.serverId) continue;
+      if (id === props.creator || props.value.includes(id)) continue;
+      if (member.user?.bot) continue;
+      list.push({ id, name: nameOf(id) });
+    }
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  });
+
+  return (
+    <CoHostField>
+      <span class="label">
+        <Trans>Co-hosts</Trans>
+      </span>
+      <span class="hint">
+        <Trans>They can edit, pick the date and cancel, like you.</Trans>
+      </span>
+      <Show when={props.value.length}>
+        <div class="chosen">
+          <For each={props.value}>
+            {(id) => (
+              <Chip>
+                {nameOf(id)}
+                <button
+                  type="button"
+                  aria-label={t`Remove ${nameOf(id)}`}
+                  onClick={() =>
+                    props.onChange(props.value.filter((other) => other !== id))
+                  }
+                >
+                  <Symbol size={16}>close</Symbol>
+                </button>
+              </Chip>
+            )}
+          </For>
+        </div>
+      </Show>
+      <Show when={props.value.length < 10 && candidates().length}>
+        <NativeSelect
+          aria-label={t`Add a co-host`}
+          value=""
+          onChange={(e) => {
+            const id = e.currentTarget.value;
+            e.currentTarget.value = "";
+            if (id) props.onChange([...props.value, id]);
+          }}
+        >
+          <option value="">{t`Add a co-host…`}</option>
+          <For each={candidates()}>
+            {(candidate) => (
+              <option value={candidate.id}>{candidate.name}</option>
+            )}
+          </For>
+        </NativeSelect>
+      </Show>
+    </CoHostField>
+  );
+}
+
+const ModeToggle = styled("div", {
+  base: {
+    display: "flex",
+    gap: "2px",
+    "& > button": { flex: 1, minHeight: "44px" },
+  },
+});
+
+const Hint = styled("span", {
+  base: {
+    fontSize: "13px",
+    color: "var(--md-sys-color-on-surface-variant)",
+  },
+});
+
+const CoHostField = styled("div", {
+  base: {
+    display: "flex",
+    flexDirection: "column",
+    gap: "var(--gap-sm)",
+
+    "& .label": { fontWeight: 600 },
+    "& .hint": {
+      fontSize: "13px",
+      color: "var(--md-sys-color-on-surface-variant)",
+    },
+    "& .chosen": { display: "flex", flexWrap: "wrap", gap: "var(--gap-sm)" },
+    "& .chosen > span": {
+      height: "32px",
+      borderRadius: "16px",
+      fontSize: "14px",
+    },
+    "& .chosen button": {
+      all: "unset",
+      display: "flex",
+      cursor: "pointer",
+      marginInlineStart: "4px",
+      borderRadius: "50%",
+    },
+    "& .chosen button:focus-visible": {
+      outline: "2px solid var(--md-sys-color-primary)",
+    },
+  },
+});
 
 const HeaderTitle = styled("span", {
   base: { flexGrow: 1, minWidth: 0 },

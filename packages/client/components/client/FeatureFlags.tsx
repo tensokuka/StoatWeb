@@ -1,4 +1,4 @@
-import { JSX, Show, createEffect, on, onCleanup } from "solid-js";
+import { JSX, Show, createEffect, onCleanup } from "solid-js";
 
 import { ConnectionState } from "stoat.js";
 
@@ -20,24 +20,40 @@ import { apiRequest } from "./request";
 export function FeatureFlagsSync() {
   const client = useClient();
 
-  createEffect(
-    on(
-      () => client().user?.id,
-      (userId) => userId && featureFlags.load(userId),
-    ),
-  );
-
   createEffect(() => {
-    if (client().events.state() !== ConnectionState.Connected) return;
+    // `client().user` isn't reactive by itself; the connection state is, and
+    // the user is set by the time it changes. So the cached flags are loaded
+    // here too, always before the server's answer can land.
+    const connected = client().events.state() === ConnectionState.Connected;
+    const userId = client().user?.id;
+    if (userId) featureFlags.load(userId);
+    if (!userId || !connected) return;
 
-    apiRequest(client(), "GET", "/flags/@me")
-      .then((response: unknown) => {
-        const snapshot = parseSnapshot(response);
-        if (snapshot) featureFlags.set(snapshot);
-      })
-      .catch(() => {
-        // Keep the cached flags; retried on the next connection
-      });
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    onCleanup(() => {
+      stopped = true;
+      clearTimeout(timer);
+    });
+
+    // A failure (e.g. rate limited while the app starts) is retried a few
+    // times, rather than leaving features hidden until the next reconnect
+    const fetchFlags = (attempt: number) =>
+      apiRequest(client(), "GET", "/flags/@me")
+        .then((response: unknown) => {
+          const snapshot = parseSnapshot(response);
+          if (snapshot && !stopped) featureFlags.set(snapshot);
+        })
+        .catch(() => {
+          if (!stopped && attempt < 4) {
+            timer = setTimeout(
+              () => fetchFlags(attempt + 1),
+              2000 * 2 ** attempt,
+            );
+          }
+        });
+
+    fetchFlags(0);
   });
 
   createEffect(() => {

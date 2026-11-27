@@ -219,3 +219,72 @@ describe("editPayload", () => {
     expect(edit.timezone).toBeDefined();
   });
 });
+
+describe("proposals in the form", () => {
+  const form = {
+    ...emptyForm(dayjs("2026-12-06T10:30")),
+    title: "Game night",
+    mode: "vote" as const,
+  };
+
+  it("reads candidate dates, sorted without repeats", () => {
+    const result = readForm({
+      ...form,
+      slots: [
+        { date: "2026-12-08", time: "19:00" },
+        { date: "2026-12-07", time: "19:00" },
+        { date: "2026-12-08", time: "19:00" },
+        { date: "", time: "" },
+      ],
+      deadlineDate: "2026-12-05",
+    });
+    if (!result.ok) throw new Error(result.problem);
+    expect(result.value.start).toBeUndefined();
+    expect(result.value.slots).toEqual([
+      { start: local("2026-12-07T19:00") },
+      { start: local("2026-12-08T19:00") },
+    ]);
+    expect(result.value.vote_deadline).toBe(local("2026-12-05T23:59"));
+    expect(result.value.allow_suggestions).toBe(true);
+  });
+
+  it("needs at least one date, with times unless all day", () => {
+    expect(readForm({ ...form, slots: [] })).toEqual({
+      ok: false,
+      problem: "slots",
+    });
+    expect(
+      readForm({ ...form, slots: [{ date: "2026-12-07", time: "" }] }),
+    ).toEqual({ ok: false, problem: "slots" });
+    const allDay = readForm({
+      ...form,
+      allDay: true,
+      slots: [{ date: "2026-12-07", time: "" }],
+    });
+    expect(allDay).toMatchObject({
+      ok: true,
+      value: { slots: [{ start: Date.UTC(2026, 11, 7) }] },
+    });
+  });
+
+  it("edits a proposal's deadline without touching its dates", () => {
+    const proposal = event({
+      status: "proposed",
+      slots: [{ id: "s", start: 5 }],
+      vote_deadline: local("2026-12-05T18:00"),
+      allow_suggestions: true,
+    });
+    const unchanged = readForm(eventToForm(proposal), true);
+    if (!unchanged.ok) throw new Error(unchanged.problem);
+    expect(editPayload(proposal, unchanged.value)).toEqual({});
+
+    const cleared = readForm(
+      { ...eventToForm(proposal), deadlineDate: "" },
+      true,
+    );
+    if (!cleared.ok) throw new Error(cleared.problem);
+    expect(editPayload(proposal, cleared.value)).toEqual({
+      remove: ["VoteDeadline"],
+    });
+  });
+});

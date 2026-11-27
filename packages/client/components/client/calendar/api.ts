@@ -7,9 +7,14 @@ import type {
   CalendarEventData,
   CalendarEventsData,
   CalendarRsvp,
+  CalendarSettings,
+  CalendarSummary,
+  CalendarVote,
   CreateEventPayload,
   EditEventPayload,
   RsvpStatus,
+  SlotPayload,
+  VoteChoice,
 } from "./types";
 
 /**
@@ -44,5 +49,44 @@ export function calendarApi(client: Client) {
     ) => apiRequest<CalendarRsvp>(client, "PUT", `${event(id)}/rsvp`, answer),
     removeRsvp: (id: string) =>
       apiRequest<void>(client, "DELETE", `${event(id)}/rsvp`),
+    vote: (id: string, choices: Record<string, VoteChoice>) =>
+      apiRequest<CalendarVote>(client, "PUT", `${event(id)}/vote`, {
+        choices,
+      }),
+    addSlot: (id: string, slot: SlotPayload) =>
+      apiRequest<CalendarEvent>(client, "POST", `${event(id)}/slots`, slot),
+    removeSlot: (id: string, slot: string) =>
+      apiRequest<CalendarEvent>(
+        client,
+        "DELETE",
+        `${event(id)}/slots/${encodeURIComponent(slot)}`,
+      ),
+    confirm: (
+      id: string,
+      date: { slot: string } | { start: number; end?: number },
+    ) =>
+      apiRequest<CalendarEventData>(
+        client,
+        "POST",
+        `${event(id)}/confirm`,
+        date,
+      ),
+    reopen: (id: string) =>
+      apiRequest<CalendarEvent>(client, "POST", `${event(id)}/reopen`),
+    summary: () =>
+      apiRequest<CalendarSummary>(client, "GET", "/calendar/summary"),
+    settings: (server: string) =>
+      apiRequest<CalendarSettings>(
+        client,
+        "GET",
+        `/calendar/servers/${encodeURIComponent(server)}/settings`,
+      ),
+    editSettings: (server: string, events_channel?: string) =>
+      apiRequest<CalendarSettings>(
+        client,
+        "PATCH",
+        `/calendar/servers/${encodeURIComponent(server)}/settings`,
+        { events_channel },
+      ),
   };
 }

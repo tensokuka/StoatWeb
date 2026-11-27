@@ -14,6 +14,8 @@ export interface CalendarSlot {
   id: string;
   start: number;
   end?: number;
+  /** Member who suggested it, if not a host */
+  suggested_by?: string;
 }
 
 /**
@@ -32,6 +34,10 @@ export interface CalendarEvent {
   all_day: boolean;
   status: CalendarEventStatus;
   slots?: CalendarSlot[];
+  allow_suggestions?: boolean;
+  vote_deadline?: number;
+  confirmed_slot?: string;
+  announce?: boolean;
   start?: number;
   end?: number;
   capacity?: number;
@@ -56,17 +62,48 @@ export interface CalendarRsvp {
   updated_at: number;
 }
 
+/** Yes / If need be / No */
+export type VoteChoice = "yes" | "maybe" | "no";
+
+export interface CalendarVote {
+  _id: RsvpKey;
+  /** Answer per slot id; empty means the vote was taken back */
+  choices: Record<string, VoteChoice>;
+  updated_at: number;
+}
+
 export interface CalendarEventsData {
   events: CalendarEvent[];
   rsvps: CalendarRsvp[];
+  votes?: CalendarVote[];
 }
 
 export interface CalendarEventData {
   event: CalendarEvent;
   rsvps: CalendarRsvp[];
+  votes?: CalendarVote[];
 }
 
-export type EventField = "Description" | "Location" | "End" | "Capacity";
+export interface CalendarSettings {
+  _id: string;
+  events_channel?: string;
+}
+
+export interface CalendarSummary {
+  needs_vote: string[];
+}
+
+export type EventField =
+  | "Description"
+  | "Location"
+  | "End"
+  | "Capacity"
+  | "VoteDeadline";
+
+export interface SlotPayload {
+  start: number;
+  end?: number;
+}
 
 export interface CreateEventPayload {
   server: string;
@@ -75,14 +112,21 @@ export interface CreateEventPayload {
   location?: CalendarLocation;
   timezone: string;
   all_day: boolean;
-  start: number;
+  /** A set date; leave out and give `slots` to let people vote */
+  start?: number;
   end?: number;
+  slots?: SlotPayload[];
+  allow_suggestions?: boolean;
+  vote_deadline?: number;
   capacity?: number;
   allow_guests: boolean;
   co_hosts: string[];
+  announce?: boolean;
 }
 
-export type EditEventPayload = Partial<Omit<CreateEventPayload, "server">> & {
+export type EditEventPayload = Partial<
+  Omit<CreateEventPayload, "server" | "slots">
+> & {
   remove?: EventField[];
 };
 
@@ -94,7 +138,8 @@ export type CalendarWsEvent =
   | { type: "CalendarEventUpdate"; event: CalendarEvent }
   | { type: "CalendarEventDelete"; id: string; server: string }
   | { type: "CalendarRsvp"; rsvp: CalendarRsvp }
-  | { type: "CalendarRsvpDelete"; id: RsvpKey };
+  | { type: "CalendarRsvpDelete"; id: RsvpKey }
+  | { type: "CalendarVote"; vote: CalendarVote };
 
 const WS_TYPES = new Set<string>([
   "CalendarEventCreate",
@@ -102,6 +147,7 @@ const WS_TYPES = new Set<string>([
   "CalendarEventDelete",
   "CalendarRsvp",
   "CalendarRsvpDelete",
+  "CalendarVote",
 ]);
 
 /**

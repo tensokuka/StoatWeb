@@ -11,6 +11,7 @@ import { useModals } from "@revolt/modal";
 import { paramsFromPathname } from "@revolt/routing";
 import { useState } from "@revolt/state";
 import { Avatar, iconSize } from "@revolt/ui";
+import { EventCard } from "@revolt/ui/components/features/messaging/elements/EventCard";
 import { Invite } from "@revolt/ui/components/features/messaging/elements/Invite";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
@@ -49,13 +50,15 @@ function inAppScope(link: URL, root: string): boolean {
   return (
     [
       root,
+      // The site this page is served from (e.g. plain http in development)
+      location.origin,
       "https://stoat.chat",
       "https://beta.stoat.chat",
       "https://old.stoat.chat",
       "https://revolt.chat",
       "https://app.revolt.chat",
     ].includes(link.origin) &&
-    /\/(i|app|home|pwa|dev|invite|bot|friends|server|channel)\/?/.test(
+    /\/(i|app|home|pwa|dev|invite|bot|friends|server|channel|calendar)\/?/.test(
       link.pathname,
     )
   );
@@ -222,7 +225,7 @@ export function RenderAnchor(
         const internalUrl = () =>
           new URL(url.pathname, location.origin).toString();
 
-        return (
+        const plain = (
           <LinkComponent
             {...remoteProps}
             class={link()}
@@ -230,6 +233,22 @@ export function RenderAnchor(
             href={internalUrl()}
           />
         );
+
+        // A bare calendar event link becomes a live event card
+        const eventId = url.pathname.match(
+          /^\/calendar\/event\/([0-9A-HJKMNP-TV-Z]{26})\/?$/,
+        )?.[1];
+        if (
+          eventId &&
+          (!remote || url.origin === location.origin) &&
+          Array.isArray(remoteProps.children) &&
+          remoteProps.children[0] === localProps.href &&
+          !localProps.disabled
+        ) {
+          return <EventCard id={eventId} fallback={plain} />;
+        }
+
+        return plain;
       }
     }
 
