@@ -43,6 +43,7 @@ import {
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import { EmptyState, PageBody, SectionTitle } from "./common";
+import { DateVotes } from "./DateVotes";
 
 /**
  * One event: details, who's coming, and your RSVP
@@ -116,12 +117,13 @@ function EventDetails(props: { data: CalendarEventData }) {
   // Make sure everyone who answered can be shown by name
   createEffect(
     on(
-      () => props.data.rsvps.length,
+      () => props.data.rsvps.length + (props.data.votes?.length ?? 0),
       () => {
         const missing = [
           event().creator,
           ...(event().co_hosts ?? []),
           ...props.data.rsvps.map((rsvp) => rsvp._id.user),
+          ...(props.data.votes ?? []).map((vote) => vote._id.user),
         ].some((id) => !client().users.get(id));
         if (missing)
           server()
@@ -132,6 +134,27 @@ function EventDetails(props: { data: CalendarEventData }) {
   );
 
   const [confirmCancel, setConfirmCancel] = createSignal(false);
+  const [confirmReopen, setConfirmReopen] = createSignal(false);
+  const proposed = () => event().status === "proposed";
+
+  async function reopen() {
+    setBusy(true);
+    try {
+      const updated = await calendarApi(client()).reopen(event()._id);
+      applyCalendarEvent(queryClient, {
+        type: "CalendarEventUpdate",
+        event: updated,
+      });
+      await queryClient.invalidateQueries({
+        queryKey: calendarKeys.event(event()._id),
+      });
+    } catch (error) {
+      showError(error);
+    } finally {
+      setBusy(false);
+      setConfirmReopen(false);
+    }
+  }
   const [busy, setBusy] = createSignal(false);
 
   async function cancel(hard: boolean) {
@@ -185,8 +208,19 @@ function EventDetails(props: { data: CalendarEventData }) {
             <Fact>
               <Symbol>schedule</Symbol>
               <div>
-                <div>{formatWhen(event())}</div>
-                <Show when={zoneNote(event())}>
+                <Show
+                  when={!proposed()}
+                  fallback={
+                    <div>
+                      <Trans>
+                        Picking a date · {event().slots?.length ?? 0} options
+                      </Trans>
+                    </div>
+                  }
+                >
+                  <div>{formatWhen(event())}</div>
+                </Show>
+                <Show when={!proposed() && zoneNote(event())}>
                   <div class="sub">
                     <Trans>Planned in {zoneNote(event())}</Trans>
                   </div>
@@ -257,12 +291,40 @@ function EventDetails(props: { data: CalendarEventData }) {
               >
                 <Symbol size={18}>edit</Symbol> <Trans>Edit</Trans>
               </Button>
+              <Show when={event().status === "confirmed" && !confirmCancel()}>
+                <Show
+                  when={confirmReopen()}
+                  fallback={
+                    <Button
+                      variant="text"
+                      onPress={() => setConfirmReopen(true)}
+                    >
+                      <Trans>Vote on a new date</Trans>
+                    </Button>
+                  }
+                >
+                  <Button isDisabled={busy()} onPress={reopen}>
+                    <Trans>Yes, reopen voting</Trans>
+                  </Button>
+                  <Button
+                    variant="text"
+                    onPress={() => setConfirmReopen(false)}
+                  >
+                    <Trans>Keep the date</Trans>
+                  </Button>
+                </Show>
+              </Show>
               <Show
                 when={confirmCancel()}
                 fallback={
-                  <Button variant="text" onPress={() => setConfirmCancel(true)}>
-                    <Trans>Cancel event</Trans>
-                  </Button>
+                  <Show when={!confirmReopen()}>
+                    <Button
+                      variant="text"
+                      onPress={() => setConfirmCancel(true)}
+                    >
+                      <Trans>Cancel event</Trans>
+                    </Button>
+                  </Show>
                 }
               >
                 <Button
@@ -295,20 +357,36 @@ function EventDetails(props: { data: CalendarEventData }) {
             </Actions>
           </Show>
 
-          <SectionTitle>
-            <Trans>Who's coming</Trans>
-          </SectionTitle>
           <Show
-            when={props.data.rsvps.length}
+            when={!proposed()}
             fallback={
-              <Muted>
-                <Trans>No answers yet.</Trans>
-              </Muted>
+              <>
+                <SectionTitle>
+                  <Trans>Dates</Trans>
+                </SectionTitle>
+                <DateVotes
+                  data={props.data}
+                  canManage={canManage()}
+                  nameOf={(id) => displayName(client(), id)}
+                />
+              </>
             }
           >
-            <People title={t`Going`} rsvps={going()} />
-            <People title={t`Maybe`} rsvps={maybe()} />
-            <People title={t`Can't go`} rsvps={declined()} />
+            <SectionTitle>
+              <Trans>Who's coming</Trans>
+            </SectionTitle>
+            <Show
+              when={props.data.rsvps.length}
+              fallback={
+                <Muted>
+                  <Trans>No answers yet.</Trans>
+                </Muted>
+              }
+            >
+              <People title={t`Going`} rsvps={going()} />
+              <People title={t`Maybe`} rsvps={maybe()} />
+              <People title={t`Can't go`} rsvps={declined()} />
+            </Show>
           </Show>
         </div>
       </PageBody>
@@ -532,6 +610,7 @@ const Title = styled("h1", {
     fontSize: "26px",
     lineHeight: 1.2,
     fontWeight: 700,
+    color: "var(--md-sys-color-on-surface)",
     overflowWrap: "anywhere",
   },
 });
@@ -556,6 +635,7 @@ const Facts = styled("div", {
     gap: "var(--gap-md)",
     padding: "var(--gap-md)",
     borderRadius: "var(--borderRadius-lg)",
+    color: "var(--md-sys-color-on-surface)",
     background: "var(--md-sys-color-surface-container-low)",
   },
 });

@@ -2,6 +2,7 @@ import { Trans, useLingui } from "@lingui/solid/macro";
 import { Server } from "stoat.js";
 
 import { useUser } from "@revolt/client";
+import { useFlag } from "@revolt/client/flags";
 import { TextWithEmoji } from "@revolt/markdown";
 import { useModals } from "@revolt/modal";
 import { ColouredText } from "@revolt/ui";
@@ -11,6 +12,7 @@ import { SettingsConfiguration } from ".";
 import { ChannelPermissionsEditor } from "./channel/permissions/ChannelPermissionsEditor";
 import Overview from "./server/Overview";
 import { ListServerBans } from "./server/bans/ListBans";
+import { CalendarSettings } from "./server/calendar/CalendarSettings";
 import { EmojiList } from "./server/emojis/EmojiList";
 import { ListServerInvites } from "./server/invites/ListServerInvites";
 import { ServerRoleEditor } from "./server/roles/ServerRoleEditor";
@@ -73,6 +75,8 @@ const Config: SettingsConfiguration<Server> = {
         return <ListServerInvites server={server} />;
       case "bans":
         return <ListServerBans server={server} />;
+      case "calendar":
+        return <CalendarSettings server={server} />;
 
       default:
         return null;
@@ -87,6 +91,7 @@ const Config: SettingsConfiguration<Server> = {
   list(server, onClose) {
     const user = useUser();
     const { openModal } = useModals();
+    const calendarOn = useFlag("calendar");
 
     return {
       context: server,
@@ -105,6 +110,12 @@ const Config: SettingsConfiguration<Server> = {
               hidden: !(server.ownerId === user()?.id),
               icon: <Symbol size={20}>public</Symbol>,
               title: <Trans>Discover</Trans>,
+            },
+            {
+              id: "calendar",
+              hidden: !calendarOn() || !server.havePermission("ManageServer"),
+              icon: <Symbol size={20}>calendar_month</Symbol>,
+              title: <Trans>Calendar</Trans>,
             },
           ],
         },

@@ -3,9 +3,11 @@ import localizedFormat from "dayjs/plugin/localizedFormat";
 
 import type {
   CalendarEvent,
+  CalendarSlot,
   CreateEventPayload,
   EditEventPayload,
   EventField,
+  SlotPayload,
 } from "./types";
 
 const DAY = 86_400_000;
@@ -143,6 +145,13 @@ export function formatWhen(event: CalendarEvent): string {
 }
 
 /**
+ * A candidate date, described like an event's "when"
+ */
+export function formatSlot(event: CalendarEvent, slot: CalendarSlot) {
+  return formatWhen({ ...event, start: slot.start, end: slot.end });
+}
+
+/**
  * The event's own timezone, when it differs from the viewer's
  */
 export function zoneNote(event: CalendarEvent, viewer = localTimezone()) {
@@ -171,6 +180,17 @@ export interface EventForm {
   /** Empty for unlimited */
   capacity: string;
   allowGuests: boolean;
+  /** Pick a date, or let people vote on several */
+  mode: "date" | "vote";
+  /** Candidate dates when voting; `time` is ignored for all-day events */
+  slots: { date: string; time: string }[];
+  /** Voting deadline, both may be empty */
+  deadlineDate: string;
+  deadlineTime: string;
+  allowSuggestions: boolean;
+  /** Post it in the events channel */
+  announce: boolean;
+  coHosts: string[];
 }
 
 /**
@@ -191,6 +211,19 @@ export function emptyForm(now = dayjs()): EventForm {
     url: "",
     capacity: "",
     allowGuests: false,
+    mode: "date",
+    slots: [
+      { date: start.format("YYYY-MM-DD"), time: start.format("HH:mm") },
+      {
+        date: start.add(1, "day").format("YYYY-MM-DD"),
+        time: start.format("HH:mm"),
+      },
+    ],
+    deadlineDate: "",
+    deadlineTime: "",
+    allowSuggestions: true,
+    announce: true,
+    coHosts: [],
   };
 }
 
@@ -200,6 +233,8 @@ export function emptyForm(now = dayjs()): EventForm {
 export function eventToForm(event: CalendarEvent): EventForm {
   const start = eventStart(event) ?? dayjs();
   const end = event.end !== undefined ? eventEnd(event) : undefined;
+  const deadline =
+    event.vote_deadline !== undefined ? dayjs(event.vote_deadline) : undefined;
   return {
     title: event.title,
     description: event.description ?? "",
@@ -213,27 +248,76 @@ export function eventToForm(event: CalendarEvent): EventForm {
     url: event.location?.url ?? "",
     capacity: event.capacity?.toString() ?? "",
     allowGuests: event.allow_guests,
+    mode: event.status === "proposed" ? "vote" : "date",
+    // A proposal's dates are managed on its page, not in the editor
+    slots: [],
+    deadlineDate: deadline?.format("YYYY-MM-DD") ?? "",
+    deadlineTime: deadline?.format("HH:mm") ?? "",
+    allowSuggestions: event.allow_suggestions ?? false,
+    announce: event.announce ?? false,
+    coHosts: event.co_hosts ?? [],
   };
 }
 
-export type FormProblem = "title" | "date" | "end" | "capacity" | "location";
+export type FormProblem =
+  | "title"
+  | "date"
+  | "end"
+  | "capacity"
+  | "location"
+  | "slots"
+  | "deadline";
+
+export type FormValue = Omit<CreateEventPayload, "server">;
+
+/**
+ * A form's candidate dates as slots, sorted and without repeats
+ */
+function readSlots(form: EventForm): SlotPayload[] | undefined {
+  const starts = new Set<number>();
+  for (const slot of form.slots) {
+    if (!slot.date) continue;
+    if (!form.allDay && !slot.time) return;
+    const start = form.allDay
+      ? dateToAllDay(slot.date)
+      : dayjs(`${slot.date}T${slot.time}`).valueOf();
+    if (Number.isNaN(start)) return;
+    starts.add(start);
+  }
+  return [...starts].sort((a, b) => a - b).map((start) => ({ start }));
+}
 
 /**
  * Turn the editor's fields into event fields, or the first problem found
  */
 export function readForm(
   form: EventForm,
-):
-  | { ok: true; value: Omit<CreateEventPayload, "server" | "co_hosts"> }
-  | { ok: false; problem: FormProblem } {
+  /** Editing a proposal: its dates aren't in the form */
+  existingProposal = false,
+): { ok: true; value: FormValue } | { ok: false; problem: FormProblem } {
   const title = form.title.trim();
   if (!title) return { ok: false, problem: "title" };
-  if (!form.date) return { ok: false, problem: "date" };
 
-  let start: number;
+  let start: number | undefined;
   let end: number | undefined;
+  let slots: SlotPayload[] | undefined;
+  let deadline: number | undefined;
 
-  if (form.allDay) {
+  if (form.mode === "vote") {
+    if (!existingProposal) {
+      slots = readSlots(form);
+      if (!slots?.length) return { ok: false, problem: "slots" };
+      if (slots.length > 20) return { ok: false, problem: "slots" };
+    }
+    if (form.deadlineDate) {
+      deadline = dayjs(
+        `${form.deadlineDate}T${form.deadlineTime || "23:59"}`,
+      ).valueOf();
+      if (Number.isNaN(deadline)) return { ok: false, problem: "deadline" };
+    }
+  } else if (!form.date) {
+    return { ok: false, problem: "date" };
+  } else if (form.allDay) {
     start = dateToAllDay(form.date);
     if (form.endDate) end = dateToAllDay(form.endDate);
   } else {
@@ -244,8 +328,13 @@ export function readForm(
     }
   }
 
-  if (Number.isNaN(start)) return { ok: false, problem: "date" };
-  if (end !== undefined && (Number.isNaN(end) || end < start)) {
+  if (start !== undefined && Number.isNaN(start)) {
+    return { ok: false, problem: "date" };
+  }
+  if (
+    end !== undefined &&
+    (Number.isNaN(end) || start === undefined || end < start)
+  ) {
     return { ok: false, problem: "end" };
   }
   if (end === start && form.allDay) end = undefined;
@@ -279,8 +368,14 @@ export function readForm(
       all_day: form.allDay,
       start,
       end,
+      ...(slots ? { slots } : {}),
+      ...(form.mode === "vote"
+        ? { allow_suggestions: form.allowSuggestions, vote_deadline: deadline }
+        : {}),
       capacity,
       allow_guests: form.allowGuests,
+      co_hosts: form.coHosts,
+      announce: form.announce,
     },
   };
 }
@@ -290,7 +385,7 @@ export function readForm(
  */
 export function editPayload(
   event: CalendarEvent,
-  value: Omit<CreateEventPayload, "server" | "co_hosts">,
+  value: FormValue,
 ): EditEventPayload {
   const edit: EditEventPayload = {};
   const remove: EventField[] = [];
@@ -316,6 +411,30 @@ export function editPayload(
   }
   if (value.allow_guests !== event.allow_guests) {
     edit.allow_guests = value.allow_guests;
+  }
+  if (
+    value.allow_suggestions !== undefined &&
+    value.allow_suggestions !== (event.allow_suggestions ?? false)
+  ) {
+    edit.allow_suggestions = value.allow_suggestions;
+  }
+  if (
+    event.status === "proposed" &&
+    value.vote_deadline !== event.vote_deadline
+  ) {
+    if (value.vote_deadline !== undefined) {
+      edit.vote_deadline = value.vote_deadline;
+    } else remove.push("VoteDeadline");
+  }
+  if (
+    value.announce !== undefined &&
+    value.announce !== (event.announce ?? false)
+  ) {
+    edit.announce = value.announce;
+  }
+  const sorted = (ids: string[] = []) => [...ids].sort().join();
+  if (sorted(value.co_hosts) !== sorted(event.co_hosts)) {
+    edit.co_hosts = value.co_hosts;
   }
   // Keep the planner's zone unless the time moved
   if (

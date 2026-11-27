@@ -14,7 +14,10 @@ import {
   monthRange,
   splitAgenda,
 } from "@revolt/client/calendar/dates";
-import type { CalendarEvent } from "@revolt/client/calendar/types";
+import type {
+  CalendarEvent,
+  CalendarEventsData,
+} from "@revolt/client/calendar/types";
 import { useNavigate } from "@revolt/routing";
 import { Button, CircularProgress, Header, IconButton, main } from "@revolt/ui";
 import { Symbol } from "@revolt/ui/components/utils/Symbol";
@@ -163,9 +166,16 @@ function Agenda(props: { serverId: string }) {
     () => range,
   );
 
-  const agenda = createMemo(() =>
-    splitAgenda(query.data?.events ?? [], Date.now()),
-  );
+  const agenda = createMemo(() => {
+    const events = query.data?.events ?? [];
+    return {
+      ...splitAgenda(
+        events.filter((event) => event.status !== "proposed"),
+        Date.now(),
+      ),
+      proposals: events.filter((event) => event.status === "proposed"),
+    };
+  });
 
   return (
     <PageBody>
@@ -185,11 +195,12 @@ function Agenda(props: { serverId: string }) {
             </EmptyState>
           </Match>
           <Match when={query.data}>
+            <Proposals events={agenda().proposals} data={query.data!} />
             <SectionTitle>
               <Trans>Upcoming</Trans>
             </SectionTitle>
             <Show
-              when={agenda().upcoming.length}
+              when={agenda().upcoming.length || agenda().proposals.length}
               fallback={
                 <EmptyState icon="event_available">
                   <Trans>
@@ -205,6 +216,7 @@ function Agenda(props: { serverId: string }) {
                     <EventRow
                       event={event}
                       rsvps={query.data!.rsvps}
+                      votes={query.data!.votes}
                       onOpen={() => navigate(`/calendar/event/${event._id}`)}
                     />
                   )}
@@ -245,6 +257,50 @@ function Agenda(props: { serverId: string }) {
         </Switch>
       </div>
     </PageBody>
+  );
+}
+
+/**
+ * Proposals still being voted on; ones you haven't voted on first
+ */
+function Proposals(props: {
+  events: CalendarEvent[];
+  data: CalendarEventsData;
+}) {
+  const client = useClient();
+  const navigate = useNavigate();
+  const sorted = createMemo(() => {
+    const me = client().user?.id;
+    const voted = new Set(
+      (props.data.votes ?? [])
+        .filter((vote) => vote._id.user === me)
+        .map((vote) => vote._id.event),
+    );
+    return [...props.events].sort(
+      (a, b) =>
+        Number(voted.has(a._id)) - Number(voted.has(b._id)) ||
+        b.created_at - a.created_at,
+    );
+  });
+
+  return (
+    <Show when={props.events.length}>
+      <SectionTitle>
+        <Trans>Picking a date</Trans>
+      </SectionTitle>
+      <List>
+        <For each={sorted()}>
+          {(event) => (
+            <EventRow
+              event={event}
+              rsvps={props.data.rsvps}
+              votes={props.data.votes}
+              onOpen={() => navigate(`/calendar/event/${event._id}`)}
+            />
+          )}
+        </For>
+      </List>
+    </Show>
   );
 }
 
@@ -377,6 +433,15 @@ function Month(props: { serverId: string }) {
               )}
             </For>
           </List>
+        </Show>
+
+        <Show when={query.data}>
+          <Proposals
+            events={query.data!.events.filter(
+              (event) => event.status === "proposed",
+            )}
+            data={query.data!}
+          />
         </Show>
       </div>
     </PageBody>

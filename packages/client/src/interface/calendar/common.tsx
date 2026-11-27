@@ -4,11 +4,12 @@ import { Trans } from "@lingui/solid/macro";
 import { styled } from "styled-system/jsx";
 
 import { useClient } from "@revolt/client";
-import { summariseRsvps } from "@revolt/client/calendar/cache";
+import { findVote, summariseRsvps } from "@revolt/client/calendar/cache";
 import { eventStart, formatWhen } from "@revolt/client/calendar/dates";
 import type {
   CalendarEvent,
   CalendarRsvp,
+  CalendarVote,
 } from "@revolt/client/calendar/types";
 import { useLocation, useNavigate } from "@revolt/routing";
 import { useState } from "@revolt/state";
@@ -130,11 +131,23 @@ const Badge = styled("div", {
 export function EventRow(props: {
   event: CalendarEvent;
   rsvps: CalendarRsvp[];
+  votes?: CalendarVote[];
   onOpen: () => void;
 }) {
   const client = useClient();
   const summary = () =>
     summariseRsvps(props.rsvps, props.event._id, client().user?.id);
+  const proposed = () => props.event.status === "proposed";
+  const voted = () => {
+    const vote = findVote(props.votes, props.event._id, client().user?.id);
+    return (props.event.slots ?? []).some((slot) => vote?.choices[slot.id]);
+  };
+  const voters = () =>
+    (props.votes ?? []).filter((vote) => vote._id.event === props.event._id)
+      .length;
+  const closed = () =>
+    props.event.vote_deadline !== undefined &&
+    Date.now() >= props.event.vote_deadline;
 
   return (
     <RowButton type="button" onClick={() => props.onOpen()}>
@@ -148,7 +161,20 @@ export function EventRow(props: {
           </Show>
           {props.event.title}
         </span>
-        <span class="detail">{formatWhen(props.event)}</span>
+        <Show
+          when={!proposed()}
+          fallback={
+            <span class="detail">
+              <Show when={!closed()} fallback={<Trans>Voting closed</Trans>}>
+                <Trans>
+                  Picking a date · {props.event.slots?.length ?? 0} options
+                </Trans>
+              </Show>
+            </span>
+          }
+        >
+          <span class="detail">{formatWhen(props.event)}</span>
+        </Show>
         <Show when={props.event.location}>
           <span class="detail">
             <Symbol size={14}>location_on</Symbol>
@@ -156,6 +182,9 @@ export function EventRow(props: {
           </span>
         </Show>
         <span class="detail">
+          <Show when={proposed() && voters()}>
+            <Trans>{voters()} voted</Trans>
+          </Show>
           <Show when={summary().going}>
             <Trans>{summary().going} going</Trans>
           </Show>
@@ -165,8 +194,22 @@ export function EventRow(props: {
           </Show>
         </span>
       </div>
-      <Show when={summary().mine}>
+      <Show when={!proposed() && summary().mine}>
         <MyAnswer status={summary().mine!.status} />
+      </Show>
+      <Show when={proposed() && !closed()}>
+        <Show
+          when={voted()}
+          fallback={
+            <Chip tone="primary">
+              <Trans>Vote</Trans>
+            </Chip>
+          }
+        >
+          <Chip>
+            <Trans>Voted</Trans>
+          </Chip>
+        </Show>
       </Show>
     </RowButton>
   );
@@ -320,5 +363,22 @@ const Empty = styled("div", {
     padding: "48px var(--gap-lg)",
     textAlign: "center",
     color: "var(--md-sys-color-on-surface-variant)",
+  },
+});
+
+/**
+ * A native select, styled to sit with the app's fields; native so phones
+ * show their own picker
+ */
+export const NativeSelect = styled("select", {
+  base: {
+    minWidth: 0,
+    minHeight: "44px",
+    padding: "4px 8px",
+    borderRadius: "var(--borderRadius-md)",
+    border: "1px solid var(--md-sys-color-outline)",
+    background: "var(--md-sys-color-surface-container)",
+    color: "var(--md-sys-color-on-surface)",
+    font: "inherit",
   },
 });

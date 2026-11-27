@@ -17,6 +17,7 @@ import { styled } from "styled-system/jsx";
 
 import { ServerFolderContextMenu } from "@revolt/app/menus";
 import { useClient } from "@revolt/client";
+import { useNeedsVote } from "@revolt/client/calendar/summary";
 import { useFlag } from "@revolt/client/flags";
 import { useDevice } from "@revolt/common";
 import { useInstance } from "@revolt/instance";
@@ -133,6 +134,7 @@ export const ServerList = (props: Props) => {
   const location = useLocation();
   const calendarOn = useFlag("calendar");
   const onCalendar = () => location.pathname.startsWith("/calendar");
+  const needsVote = useNeedsVote(calendarOn);
 
   const homeNotifications = createMemo(() => {
     return client().users.filter((user) => user.relationship === "Incoming")
@@ -309,13 +311,29 @@ export const ServerList = (props: Props) => {
             })}
             href="/calendar"
             onClick={() => state.appDrawer()?.setShown(true)}
+            aria-label={
+              needsVote()
+                ? t`Calendar, ${needsVote()} proposals need your vote`
+                : t`Calendar`
+            }
             use:floating={{
-              tooltip: { content: t`Calendar`, placement: "right" },
+              tooltip: {
+                content: needsVote()
+                  ? t`${needsVote()} proposals need your vote`
+                  : t`Calendar`,
+                placement: "right",
+              },
             }}
           >
             <Avatar
               size={42}
               fallback={<Symbol fill>calendar_month</Symbol>}
+              holepunch={needsVote() ? "top-right" : undefined}
+              overlay={
+                <Show when={needsVote()}>
+                  <Unreads.Graphic unread count={needsVote()} />
+                </Show>
+              }
               interactive
             />
           </a>

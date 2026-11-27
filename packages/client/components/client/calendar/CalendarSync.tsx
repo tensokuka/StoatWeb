@@ -61,7 +61,16 @@ export function CalendarSync() {
     const events = client().events;
     const onEvent = (payload: unknown) => {
       const event = asCalendarWsEvent(payload);
-      if (event) applyCalendarEvent(queryClient, event);
+      if (!event) return;
+      applyCalendarEvent(queryClient, event);
+
+      // Proposals and votes change what needs the user's vote
+      if (
+        event.type !== "CalendarRsvp" &&
+        event.type !== "CalendarRsvpDelete"
+      ) {
+        queryClient.invalidateQueries({ queryKey: calendarKeys.summary });
+      }
     };
 
     events.on("event", onEvent as never);
