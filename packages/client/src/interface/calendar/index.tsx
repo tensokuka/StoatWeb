@@ -6,6 +6,7 @@ import { Navigate } from "@revolt/routing";
 import { CalendarHome } from "./CalendarHome";
 import { EditEventPage, NewEventPage } from "./EventEditor";
 import { EventPage } from "./EventPage";
+import { ReminderSettingsPage } from "./Reminders";
 
 /**
  * Calendar pages exist only while the `calendar` flag is on
@@ -37,6 +38,11 @@ export const Calendar = {
   Edit: () => (
     <Gate>
       <EditEventPage />
+    </Gate>
+  ),
+  Reminders: () => (
+    <Gate>
+      <ReminderSettingsPage />
     </Gate>
   ),
 };

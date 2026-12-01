@@ -20,6 +20,7 @@ export const calendarKeys = {
   event: (id: string) => ["calendar", "event", id] as const,
   summary: ["calendar", "summary"] as const,
   settings: (server: string) => ["calendar", "settings", server] as const,
+  prefs: ["calendar", "prefs"] as const,
 };
 
 /**

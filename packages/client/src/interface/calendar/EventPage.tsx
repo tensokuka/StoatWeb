@@ -44,6 +44,7 @@ import { Symbol } from "@revolt/ui/components/utils/Symbol";
 
 import { EmptyState, PageBody, SectionTitle } from "./common";
 import { DateVotes } from "./DateVotes";
+import { EventReminders, useClockSync } from "./Reminders";
 
 /**
  * One event: details, who's coming, and your RSVP
@@ -61,6 +62,8 @@ export function EventPage() {
     retry: (count: number, error: { type?: string }) =>
       error?.type !== "NotFound" && count < 2,
   }));
+
+  useClockSync();
 
   const back = () =>
     navigate(
@@ -113,6 +116,12 @@ function EventDetails(props: { data: CalendarEventData }) {
   const summary = createMemo(() =>
     summariseRsvps(props.data.rsvps, event()._id, me()),
   );
+
+  // Over, so there's nothing left to remind anyone of
+  const past = () => {
+    const end = event().end ?? event().start;
+    return end !== undefined && end < Date.now();
+  };
 
   // Make sure everyone who answered can be shown by name
   createEffect(
@@ -372,6 +381,15 @@ function EventDetails(props: { data: CalendarEventData }) {
               </>
             }
           >
+            <Show
+              when={
+                summary().mine &&
+                summary().mine!.status !== "declined" &&
+                !past()
+              }
+            >
+              <EventReminders event={event()} rsvp={summary().mine!} />
+            </Show>
             <SectionTitle>
               <Trans>Who's coming</Trans>
             </SectionTitle>
@@ -475,6 +493,7 @@ function RsvpBar(props: { data: CalendarEventData; mine?: CalendarRsvp }) {
       guests: status === "going" && event().allow_guests ? guests : 0,
       note: note().trim(),
       updated_at: Date.now(),
+      reminders: props.mine?.reminders,
     };
 
     // Show it straight away; the server's answer (or a rollback) follows

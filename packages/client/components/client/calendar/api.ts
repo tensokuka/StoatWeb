@@ -6,12 +6,14 @@ import type {
   CalendarEvent,
   CalendarEventData,
   CalendarEventsData,
+  CalendarPrefs,
   CalendarRsvp,
   CalendarSettings,
   CalendarSummary,
   CalendarVote,
   CreateEventPayload,
   EditEventPayload,
+  EditPrefsPayload,
   RsvpStatus,
   SlotPayload,
   VoteChoice,
@@ -47,6 +49,14 @@ export function calendarApi(client: Client) {
       id: string,
       answer: { status: RsvpStatus; guests?: number; note?: string },
     ) => apiRequest<CalendarRsvp>(client, "PUT", `${event(id)}/rsvp`, answer),
+    /** Own reminders for an event; null goes back to the defaults */
+    setReminders: (id: string, reminders: number[] | null) =>
+      apiRequest<CalendarRsvp>(client, "PUT", `${event(id)}/reminders`, {
+        reminders,
+      }),
+    prefs: () => apiRequest<CalendarPrefs>(client, "GET", "/calendar/prefs"),
+    editPrefs: (payload: EditPrefsPayload) =>
+      apiRequest<CalendarPrefs>(client, "PATCH", "/calendar/prefs", payload),
     removeRsvp: (id: string) =>
       apiRequest<void>(client, "DELETE", `${event(id)}/rsvp`),
     vote: (id: string, choices: Record<string, VoteChoice>) =>
