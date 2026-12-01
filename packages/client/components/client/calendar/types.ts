@@ -60,6 +60,8 @@ export interface CalendarRsvp {
   guests: number;
   note?: string;
   updated_at: number;
+  /** Own reminders for this event in minutes before; [] = off, none = defaults */
+  reminders?: number[];
 }
 
 /** Yes / If need be / No */
@@ -88,6 +90,28 @@ export interface CalendarSettings {
   _id: string;
   events_channel?: string;
 }
+
+/** Reminder and notification settings */
+export interface CalendarPrefs {
+  _id: string;
+  /** IANA timezone notification times are written in */
+  timezone?: string;
+  hour12: boolean;
+  /** Minutes before the start, for events they're going to */
+  going: number[];
+  /** Minutes before the start, for events they might go to */
+  maybe: number[];
+  /** "HH:MM" on the day of the event */
+  morning_of?: string;
+  /** Hear when events they answered are confirmed, moved or cancelled */
+  changes: boolean;
+  /** Get a nudge before voting closes */
+  vote_nudge: boolean;
+}
+
+export type EditPrefsPayload = Partial<Omit<CalendarPrefs, "_id">> & {
+  remove?: ("Timezone" | "MorningOf")[];
+};
 
 export interface CalendarSummary {
   needs_vote: string[];

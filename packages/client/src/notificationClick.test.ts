@@ -78,6 +78,15 @@ describe("resolveNotificationTarget", () => {
     ).toEqual({ path: "/server/S/channel/C" });
   });
 
+  it("opens calendar events from reminder pushes", () => {
+    expect(
+      resolveNotificationTarget(
+        "https://chat.example/i/chat.example/calendar/event/01ABC/#uid=me",
+        "me",
+      ),
+    ).toEqual({ path: "/calendar/event/01ABC" });
+  });
+
   it("keeps plain paths from local notifications", () => {
     expect(resolveNotificationTarget(`${URL_}/M`, "me")).toEqual({
       path: "/channel/ABC/M",

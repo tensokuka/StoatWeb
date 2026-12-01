@@ -163,7 +163,7 @@ const DevelopmentPage = lazy(() =>
 const Discover = lazy(() =>
   import("./interface/Discover").then((m) => ({ default: m.Discover })),
 );
-const calendarPage = (page: "Home" | "New" | "Event" | "Edit") =>
+const calendarPage = (page: "Home" | "New" | "Event" | "Edit" | "Reminders") =>
   lazy(() =>
     import("./interface/calendar").then((m) => ({ default: m.Calendar[page] })),
   );
@@ -171,6 +171,7 @@ const CalendarHome = calendarPage("Home");
 const CalendarNew = calendarPage("New");
 const CalendarEvent = calendarPage("Event");
 const CalendarEdit = calendarPage("Edit");
+const CalendarReminders = calendarPage("Reminders");
 
 const routes = () => (
   <Route component={MountContext}>
@@ -192,6 +193,7 @@ const routes = () => (
       <Route path="/discover/*" component={Discover} />
       <Route path="/calendar" component={CalendarHome} />
       <Route path="/calendar/new" component={CalendarNew} />
+      <Route path="/calendar/reminders" component={CalendarReminders} />
       <Route path="/calendar/event/:id" component={CalendarEvent} />
       <Route path="/calendar/event/:id/edit" component={CalendarEdit} />
       <Route path="/settings" component={SettingsRedirect} />

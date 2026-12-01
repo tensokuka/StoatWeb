@@ -33,6 +33,7 @@ import {
   savePreference,
   useCalendarServer,
 } from "./common";
+import { useClockSync } from "./Reminders";
 
 type View = "agenda" | "month";
 
@@ -58,6 +59,7 @@ export function CalendarHome() {
   }
 
   const server = () => servers().find((server) => server.id === serverId());
+  useClockSync();
 
   return (
     <div class={main()} style={{ "padding-inline": 0, position: "relative" }}>
@@ -101,6 +103,12 @@ export function CalendarHome() {
             <Trans>Month</Trans>
           </Button>
         </ViewToggle>
+        <IconButton
+          aria-label={t`Reminders`}
+          onPress={() => navigate("/calendar/reminders")}
+        >
+          <Symbol>notifications</Symbol>
+        </IconButton>
       </Header>
 
       <Show
