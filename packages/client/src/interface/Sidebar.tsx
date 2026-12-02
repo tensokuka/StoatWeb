@@ -73,7 +73,8 @@ export const Sidebar = (props: {
         when={
           state.layout.getSectionState(LAYOUT_SECTIONS.PRIMARY_SIDEBAR, true) &&
           !location.pathname.startsWith("/discover") &&
-          !location.pathname.startsWith("/calendar")
+          !location.pathname.startsWith("/calendar") &&
+          !location.pathname.startsWith("/tunes")
         }
       >
         <Switch fallback={<Home />}>

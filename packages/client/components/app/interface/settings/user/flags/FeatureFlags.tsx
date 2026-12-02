@@ -113,6 +113,16 @@ const personRow = css({
   },
 });
 
+const permissionChip = css({
+  paddingInline: "var(--gap-sm)",
+  paddingBlock: "2px",
+  borderRadius: "var(--borderRadius-full)",
+  background: "var(--md-sys-color-secondary-container)",
+  color: "var(--md-sys-color-on-secondary-container)",
+  fontSize: "12px",
+  fontWeight: 500,
+});
+
 const pickButton = css({
   all: "unset",
   cursor: "pointer",
@@ -189,7 +199,10 @@ function FlagCard(props: { flag: AdminFeatureFlag }) {
 
   const rollouts: { state: FlagRollout; label: () => string }[] = [
     { state: "off", label: () => t`Off` },
-    { state: "testers", label: () => t`Testers` },
+    {
+      state: "testers",
+      label: () => (props.flag.permanent ? t`Allowed users` : t`Testers`),
+    },
     { state: "everyone", label: () => t`Everyone` },
   ];
 
@@ -198,9 +211,16 @@ function FlagCard(props: { flag: AdminFeatureFlag }) {
   return (
     <section class={card}>
       <Column gap="xs">
-        <Text class="title" size="medium">
-          {props.flag.name}
-        </Text>
+        <Row gap="sm" align>
+          <Text class="title" size="medium">
+            {props.flag.name}
+          </Text>
+          <Show when={props.flag.permanent}>
+            <span class={permissionChip}>
+              <Trans>Permission</Trans>
+            </span>
+          </Show>
+        </Row>
         <Text class="body">{props.flag.description}</Text>
       </Column>
 
@@ -269,13 +289,20 @@ function FlagCard(props: { flag: AdminFeatureFlag }) {
 
       <Column gap="xs">
         <Text class="label">
-          <Trans>Testers</Trans>
+          <Show when={props.flag.permanent} fallback={<Trans>Testers</Trans>}>
+            <Trans>Allowed users</Trans>
+          </Show>
         </Text>
         <Show
           when={props.flag.testers.length}
           fallback={
             <Text class="body">
-              <Trans>No testers yet.</Trans>
+              <Show
+                when={props.flag.permanent}
+                fallback={<Trans>No testers yet.</Trans>}
+              >
+                <Trans>Nobody yet.</Trans>
+              </Show>
             </Text>
           }
         >
@@ -292,7 +319,12 @@ function FlagCard(props: { flag: AdminFeatureFlag }) {
                   isDisabled={saving()}
                   onPress={() => edit({ remove_testers: [id] })}
                   use:floating={{
-                    tooltip: { placement: "top", content: t`Remove tester` },
+                    tooltip: {
+                      placement: "top",
+                      content: props.flag.permanent
+                        ? t`Remove`
+                        : t`Remove tester`,
+                    },
                   }}
                 >
                   <Symbol>close</Symbol>
@@ -306,7 +338,12 @@ function FlagCard(props: { flag: AdminFeatureFlag }) {
           fallback={
             <Row>
               <Button variant="tonal" onPress={() => setPicking(true)}>
-                <Trans>Add tester</Trans>
+                <Show
+                  when={props.flag.permanent}
+                  fallback={<Trans>Add tester</Trans>}
+                >
+                  <Trans>Add person</Trans>
+                </Show>
               </Button>
             </Row>
           }

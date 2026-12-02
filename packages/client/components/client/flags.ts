@@ -4,7 +4,7 @@ import { Accessor, createSignal } from "solid-js";
  * Feature flags known to this client; keep in step with `FeatureFlag` in
  * the backend's database crate
  */
-export const FEATURE_FLAGS = ["calendar"] as const;
+export const FEATURE_FLAGS = ["calendar", "tunes", "tunes_requests"] as const;
 
 export type FeatureFlagKey = (typeof FEATURE_FLAGS)[number];
 
