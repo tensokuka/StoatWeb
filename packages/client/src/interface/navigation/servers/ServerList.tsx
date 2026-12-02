@@ -19,6 +19,7 @@ import { ServerFolderContextMenu } from "@revolt/app/menus";
 import { useClient } from "@revolt/client";
 import { useNeedsVote } from "@revolt/client/calendar/summary";
 import { useFlag } from "@revolt/client/flags";
+import { useTunesPrompts } from "@revolt/client/tunes/summary";
 import { useDevice } from "@revolt/common";
 import { useInstance } from "@revolt/instance";
 import { KeybindAction, createKeybind } from "@revolt/keybinds";
@@ -135,6 +136,10 @@ export const ServerList = (props: Props) => {
   const calendarOn = useFlag("calendar");
   const onCalendar = () => location.pathname.startsWith("/calendar");
   const needsVote = useNeedsVote(calendarOn);
+  const tunesOn = useFlag("tunes");
+  const tunesRequests = useFlag("tunes_requests");
+  const onTunes = () => location.pathname.startsWith("/tunes");
+  const tunesPrompts = useTunesPrompts(() => tunesOn() && tunesRequests());
 
   const homeNotifications = createMemo(() => {
     return client().users.filter((user) => user.relationship === "Incoming")
@@ -277,7 +282,9 @@ export const ServerList = (props: Props) => {
         <a
           class={entryContainer({
             indicator:
-              !props.selectedServer() && !onCalendar() ? "selected" : undefined,
+              !props.selectedServer() && !onCalendar() && !onTunes()
+                ? "selected"
+                : undefined,
           })}
           href="/app"
           use:floating={{
@@ -332,6 +339,40 @@ export const ServerList = (props: Props) => {
               overlay={
                 <Show when={needsVote()}>
                   <Unreads.Graphic unread count={needsVote()} />
+                </Show>
+              }
+              interactive
+            />
+          </a>
+        </Show>
+        <Show when={tunesOn()}>
+          <a
+            class={entryContainer({
+              indicator: onTunes() ? "selected" : undefined,
+            })}
+            href={tunesPrompts() ? "/tunes/queue" : "/tunes"}
+            onClick={() => state.appDrawer()?.setShown(true)}
+            aria-label={
+              tunesPrompts()
+                ? t`Tunes, ${tunesPrompts()} releases need your answer`
+                : t`Tunes`
+            }
+            use:floating={{
+              tooltip: {
+                content: tunesPrompts()
+                  ? t`${tunesPrompts()} releases need your answer`
+                  : t`Tunes`,
+                placement: "right",
+              },
+            }}
+          >
+            <Avatar
+              size={42}
+              fallback={<Symbol fill>music_note</Symbol>}
+              holepunch={tunesPrompts() ? "top-right" : undefined}
+              overlay={
+                <Show when={tunesPrompts()}>
+                  <Unreads.Graphic unread count={tunesPrompts()} />
                 </Show>
               }
               interactive

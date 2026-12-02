@@ -173,6 +173,15 @@ const CalendarEvent = calendarPage("Event");
 const CalendarEdit = calendarPage("Edit");
 const CalendarReminders = calendarPage("Reminders");
 
+const tunesPage = (page: "Search" | "Queue" | "Artist" | "Job") =>
+  lazy(() =>
+    import("./interface/tunes").then((m) => ({ default: m.Tunes[page] })),
+  );
+const TunesSearch = tunesPage("Search");
+const TunesQueue = tunesPage("Queue");
+const TunesArtist = tunesPage("Artist");
+const TunesJob = tunesPage("Job");
+
 const routes = () => (
   <Route component={MountContext}>
     <Route path="/login" component={AuthPage as never}>
@@ -196,6 +205,10 @@ const routes = () => (
       <Route path="/calendar/reminders" component={CalendarReminders} />
       <Route path="/calendar/event/:id" component={CalendarEvent} />
       <Route path="/calendar/event/:id/edit" component={CalendarEdit} />
+      <Route path="/tunes" component={TunesSearch} />
+      <Route path="/tunes/queue" component={TunesQueue} />
+      <Route path="/tunes/artist/:id" component={TunesArtist} />
+      <Route path="/tunes/jobs/:id" component={TunesJob} />
       <Route path="/settings" component={SettingsRedirect} />
       <Route path="/invite/:code" component={InviteRedirect} />
       <Route path="/bot/:code" component={BotRedirect} />

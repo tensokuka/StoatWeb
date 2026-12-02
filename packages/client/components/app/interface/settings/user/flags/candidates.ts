@@ -21,6 +21,8 @@ export interface AdminFeatureFlag {
   key: string;
   name: string;
   description: string;
+  /** Meant to stay at testers for good: a per-user permission */
+  permanent?: boolean;
   state: FlagRollout;
   testers: string[];
   history: FlagChange[];
