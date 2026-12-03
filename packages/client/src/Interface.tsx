@@ -19,6 +19,7 @@ import { AppBadge } from "@revolt/client/AppBadge";
 import { CalendarSync } from "@revolt/client/calendar/CalendarSync";
 import { FeatureFlagsSync, Flagged } from "@revolt/client/FeatureFlags";
 import { NotificationsWorker } from "@revolt/client/NotificationsWorker";
+import { OwnMessagesRead } from "@revolt/client/OwnMessagesRead";
 import { useModals } from "@revolt/modal";
 import { Navigate, useBeforeLeave, useLocation } from "@revolt/routing";
 import { useState } from "@revolt/state";
@@ -128,6 +129,7 @@ const Interface = (props: { children: JSX.Element }) => {
         <NotificationsWorker />
         <ActivityReporter />
         <FeatureFlagsSync />
+        <OwnMessagesRead />
         <Flagged flag="calendar">
           <CalendarSync />
         </Flagged>

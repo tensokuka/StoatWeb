@@ -73,15 +73,21 @@ export function TextChannel(props: ChannelPageProps) {
   const state = useState();
   const client = useClient();
   const { t } = useLingui();
-  const { layout } = useDevice();
+  const device = useDevice();
+  const { layout } = device;
 
   /**
    * On phones the sidebar covers the whole channel as its own page
    */
   const phone = () => layout() === "phone";
 
-  // Last unread message id
+  // Last unread message id, marks where new messages start
   const [lastId, setLastId] = createSignal<string>();
+
+  // Whether the "new messages" banner was dismissed for the current lastId;
+  // the divider in the message list stays either way
+  const [bannerHidden, setBannerHidden] = createSignal(false);
+  createEffect(on(lastId, () => setBannerHidden(false)));
 
   // Read highlighted message id from parameters
   const params = useSmartParams();
@@ -100,6 +106,31 @@ export function TextChannel(props: ChannelPageProps) {
   let jumpToBottomRef: ((nearby?: string) => void) | undefined;
 
   const [atEnd, setEnd] = createSignal(true);
+
+  /**
+   * Whether the user can see the channel right now. Phones have no other
+   * window to be focused on, and iOS can report no focus for a moment after
+   * the app is reopened, so there being visible is enough.
+   */
+  function isLooking() {
+    return (
+      document.visibilityState === "visible" &&
+      (document.hasFocus() || device.isTouch)
+    );
+  }
+
+  // What this view last marked as read, and when
+  let ackedHere: string | undefined;
+  let ackedAt = 0;
+
+  /**
+   * Mark the channel read from this view
+   */
+  function ackHere() {
+    ackedHere = props.channel.lastMessageId;
+    ackedAt = Date.now();
+    props.channel.ack();
+  }
 
   // Store last unread message id
   createEffect(
@@ -121,9 +152,9 @@ export function TextChannel(props: ChannelPageProps) {
       () => props.channel.unread && atEnd(),
       (unread) => {
         if (unread) {
-          if (document.hasFocus()) {
+          if (isLooking()) {
             // acknowledge the message
-            props.channel.ack();
+            ackHere();
           } else {
             // otherwise mark this location as the last read location
             if (!lastId()) {
@@ -136,15 +167,42 @@ export function TextChannel(props: ChannelPageProps) {
     ),
   );
 
+  // Read somewhere else (another device, or by sending a message): there is
+  // nothing new left to point at
+  createEffect(
+    on(
+      () => [props.channel.id, props.channel.unread] as const,
+      ([id, unread], previous) => {
+        if (!previous || previous[0] !== id || !previous[1] || unread) return;
+
+        const readUpTo = client().channelUnreads.get(id)?.lastMessageId;
+        if (readUpTo !== ackedHere) setLastId(undefined);
+      },
+    ),
+  );
+
   // Mark as read on re-focus
   function onFocus() {
-    if (props.channel.unread && atEnd()) {
-      props.channel.ack();
+    if (props.channel.unread && atEnd() && isLooking()) {
+      ackHere();
+      // they are looking at the newest messages now
+      setBannerHidden(true);
     }
   }
 
   function onVisibilityChange() {
-    if (document.visibilityState === "visible") onFocus();
+    if (document.visibilityState === "visible") {
+      onFocus();
+    } else if (
+      ackedHere &&
+      Date.now() - ackedAt < 5000 &&
+      // nothing has moved the read marker on since (it must never go back)
+      client().channelUnreads.get(props.channel.id)?.lastMessageId === ackedHere
+    ) {
+      // Acks are sent after a short delay, and a phone may suspend the app
+      // before then, so send a recent one now
+      props.channel.ack(ackedHere, true);
+    }
   }
 
   // Chromium + webkit
@@ -166,7 +224,7 @@ export function TextChannel(props: ChannelPageProps) {
   createKeybind(KeybindAction.CHAT_JUMP_END, () => {
     // Mark channel as read if not already
     if (props.channel.unread) {
-      props.channel.ack();
+      ackHere();
     }
 
     // Clear the last unread id
@@ -282,9 +340,12 @@ export function TextChannel(props: ChannelPageProps) {
               <BelowFloatingHeader>
                 <div>
                   <NewMessages
-                    lastId={lastId}
-                    jumpBack={() => navigate(lastId()!)}
-                    dismiss={() => setLastId()}
+                    lastId={() => (bannerHidden() ? undefined : lastId())}
+                    jumpBack={() => {
+                      setBannerHidden(true);
+                      navigate(lastId()!);
+                    }}
+                    dismiss={() => setBannerHidden(true)}
                   />
                 </div>
               </BelowFloatingHeader>
