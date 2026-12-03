@@ -1,4 +1,13 @@
-import { Component, JSX, Match, Show, Switch, createMemo } from "solid-js";
+import {
+  Component,
+  JSX,
+  Match,
+  Show,
+  Switch,
+  createEffect,
+  createMemo,
+  on,
+} from "solid-js";
 import { styled } from "styled-system/jsx";
 
 import { Channel, Server as ServerI } from "stoat.js";
@@ -10,9 +19,15 @@ import {
 } from "@revolt/app";
 import { useClient, useUser } from "@revolt/client";
 import { useModals } from "@revolt/modal";
-import { useLocation, useParams, useSmartParams } from "@revolt/routing";
+import {
+  useLocation,
+  useNavigate,
+  useParams,
+  useSmartParams,
+} from "@revolt/routing";
 import { useState } from "@revolt/state";
 import { LAYOUT_SECTIONS } from "@revolt/state/stores/Layout";
+import { SlideState } from "@revolt/ui/components/navigation/SlideDrawer";
 
 import { HomeSidebar, ServerList, ServerSidebar } from "./navigation";
 
@@ -46,6 +61,35 @@ export const Sidebar = (props: {
 
   const params = useParams<{ server: string }>();
   const location = useLocation();
+  const navigate = useNavigate();
+
+  /**
+   * Feature pages (calendar, tunes) have no channel list of their own
+   */
+  const onFeaturePage = () =>
+    location.pathname.startsWith("/calendar") ||
+    location.pathname.startsWith("/tunes");
+
+  // On phones, sliding a feature page away (back arrow, swipe or the back
+  // gesture) would reveal an empty sidebar, so go back to the last server or
+  // home instead, showing its channel list
+  createEffect(
+    on(
+      () => state.appDrawer()?.state,
+      (slide, previous) => {
+        if (
+          slide === SlideState.HIDDEN &&
+          // not when the drawer is switched off (e.g. turned to tablet layout)
+          state.appDrawer()?.enabled &&
+          previous !== undefined &&
+          previous !== SlideState.HIDDEN &&
+          onFeaturePage()
+        ) {
+          navigate(state.layout.getLastChatPath());
+        }
+      },
+    ),
+  );
 
   return (
     <MainBar class="main_bar">
@@ -73,8 +117,7 @@ export const Sidebar = (props: {
         when={
           state.layout.getSectionState(LAYOUT_SECTIONS.PRIMARY_SIDEBAR, true) &&
           !location.pathname.startsWith("/discover") &&
-          !location.pathname.startsWith("/calendar") &&
-          !location.pathname.startsWith("/tunes")
+          !onFeaturePage()
         }
       >
         <Switch fallback={<Home />}>

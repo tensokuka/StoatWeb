@@ -14,6 +14,23 @@ export enum LAYOUT_SECTIONS {
   MATURE = "nsfw",
 }
 
+/**
+ * Sections that are pages of their own rather than a server or home
+ */
+const FEATURE_SECTIONS = ["discover", "calendar", "tunes"];
+
+/**
+ * Key under which the last chat page (any server or home) is kept
+ */
+const CHAT = "chat";
+
+/**
+ * Whether a path is one of the feature pages
+ */
+function isFeaturePath(path: string) {
+  return FEATURE_SECTIONS.some((feature) => path.startsWith(`/${feature}`));
+}
+
 export interface TypeLayout {
   /**
    * The current section of the program we are in
@@ -80,7 +97,14 @@ export class Layout extends AbstractStore<"layout", TypeLayout> {
 
     if (typeof input.activePath === "object") {
       for (const interfaceId of Object.keys(input.activePath)) {
-        if (typeof input.activePath[interfaceId] === "string") {
+        if (
+          typeof input.activePath[interfaceId] === "string" &&
+          // feature pages used to be filed under home
+          !(
+            interfaceId === "home" &&
+            isFeaturePath(input.activePath[interfaceId])
+          )
+        ) {
           layout.activePath[interfaceId] = Instance.relPath(
             input.activePath[interfaceId],
           );
@@ -115,6 +139,21 @@ export class Layout extends AbstractStore<"layout", TypeLayout> {
   }
 
   /**
+   * Get the last chat page (a server's or home's), for leaving a feature
+   * page such as the calendar
+   */
+  getLastChatPath() {
+    const { activeInterface, activePath } = this.get();
+    return (
+      activePath[CHAT] ??
+      (FEATURE_SECTIONS.includes(activeInterface)
+        ? undefined
+        : activePath[activeInterface]) ??
+      "/app"
+    );
+  }
+
+  /**
    * Get the last active server path
    */
   getLastActiveServerPath(serverId: string) {
@@ -133,11 +172,16 @@ export class Layout extends AbstractStore<"layout", TypeLayout> {
       return;
 
     const params = paramsFromPathname(pathname);
-    const section = pathname.startsWith("/discover")
-      ? "discover"
-      : (params.serverId ?? "home");
+    const section =
+      FEATURE_SECTIONS.find((feature) => pathname.startsWith(`/${feature}`)) ??
+      params.serverId ??
+      "home";
     this.set("activeInterface", section);
     this.set("activePath", section, Instance.relPath(pathname));
+
+    if (!FEATURE_SECTIONS.includes(section)) {
+      this.set("activePath", CHAT, Instance.relPath(pathname));
+    }
   }
 
   /**
