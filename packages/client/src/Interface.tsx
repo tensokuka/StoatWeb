@@ -17,7 +17,6 @@ import { useClient, useClientLifecycle } from "@revolt/client";
 import { ActivityReporter } from "@revolt/client/ActivityReporter";
 import { AppBadge } from "@revolt/client/AppBadge";
 import { CalendarSync } from "@revolt/client/calendar/CalendarSync";
-import { State } from "@revolt/client/Controller";
 import { FeatureFlagsSync, Flagged } from "@revolt/client/FeatureFlags";
 import { NotificationsWorker } from "@revolt/client/NotificationsWorker";
 import { useModals } from "@revolt/modal";
@@ -56,15 +55,6 @@ const Interface = (props: { children: JSX.Element }) => {
     }
   });
 
-  function isDisconnected() {
-    return [
-      State.Connecting,
-      State.Disconnected,
-      State.Reconnecting,
-      State.Offline,
-    ].includes(lifecycle.state());
-  }
-
   //Drawer slider for mobile
   let rootRef, sDrawer: SlideDrawer | undefined;
   const [contRef, setContRef] = createSignal<HTMLDivElement>();
@@ -100,7 +90,6 @@ const Interface = (props: { children: JSX.Element }) => {
           </Match>
           <Match when={lifecycle.loadedOnce()}>
             <Layout
-              disconnected={isDisconnected()}
               style={{ "flex-grow": 1, "min-height": 0 }}
               onDragOver={(e) => {
                 if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
@@ -150,6 +139,7 @@ const Interface = (props: { children: JSX.Element }) => {
 
 const AppRoot = styled("div", {
   base: {
+    position: "relative",
     display: "flex",
     flexDirection: "column",
     height: "100%",
@@ -164,18 +154,8 @@ const Layout = styled("div", {
     display: "flex",
     height: "100%",
     minWidth: 0,
-  },
-  variants: {
-    disconnected: {
-      true: {
-        color: "var(--md-sys-color-on-primary-container)",
-        background: "var(--md-sys-color-primary-container)",
-      },
-      false: {
-        color: "var(--md-sys-color-outline)",
-        background: "var(--md-sys-color-surface-container-high)",
-      },
-    },
+    color: "var(--md-sys-color-outline)",
+    background: "var(--md-sys-color-surface-container-high)",
   },
 });
 
